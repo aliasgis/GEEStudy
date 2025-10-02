@@ -1,0 +1,28 @@
+// [1] 동일한 ROI 및 영상
+var roi = ee.Geometry.Point([126.9780, 37.5665]).buffer(3000);
+Map.centerObject(roi, 13);
+
+var image = ee.ImageCollection('COPERNICUS/S2_SR')
+  .filterBounds(roi)
+  .filterDate('2025-06-01', '2025-08-31')
+  .filter(ee.Filter.lt('CLOUDY_PIXEL_PERCENTAGE', 10))
+  .median()
+  .clip(roi);
+
+// [2] 밴드 선택
+var bands = ['B2', 'B3', 'B4', 'B8'];
+var input = image.select(bands);
+
+// [3] 샘플링
+var training = input.sample({
+  region: roi,
+  scale: 10,
+  numPixels: 5000
+});
+
+// [4] KMeans 클러스터링 (5개 클래스)
+var clusterer = ee.Clusterer.wekaKMeans(5).train(training);
+
+// [5] 분류 적용
+var result = input.cluster(clusterer);
+Map.addLayer(result.randomVisualizer(), {}, 'Unsupervised Classification');

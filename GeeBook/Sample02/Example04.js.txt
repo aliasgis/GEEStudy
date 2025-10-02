@@ -1,0 +1,31 @@
+// 관심 영역
+var roi = ee.Geometry.Point([126.98, 37.57]).buffer(3000);
+
+// 1) Sentinel-2 컬렉션에서 한 장 선택 → ee.Image
+var s2 = ee.ImageCollection('COPERNICUS/S2_SR_HARMONIZED')
+  .filterBounds(roi)
+  .filterDate('2025-06-01', '2025-06-30')// 영상촬영시기
+  .sort('CLOUDY_PIXEL_PERCENTAGE')
+  .first();                           // 첫 장: ee.Image
+                          // 첫 장: ee.Image
+
+// 3) 시각화
+Map.addLayer(s2.select('B4','B3','B2'), {min:0, max:3000}, 'RGB');
+Map.centerObject(roi, 10);
+
+// 1) 점 Geometry에 속성 붙여 Feature 생성
+var pt = ee.Geometry.Point([126.978, 37.5665]);
+var city = ee.Feature(pt, {name: 'Seoul', pop: 9500000});
+
+print('Feature 전체', city);
+print('속성 name:', city.get('name'));
+print('Geometry 타입:', city.geometry().type());
+
+// 2) Feature 속성 추가/변경
+var city2 = city.set('country', 'Korea');
+print('속성 추가된 Feature', city2);
+
+// 3) Feature → 지도에 표시 (스타일은 FeatureCollection로 변환 후 style)
+var fc = ee.FeatureCollection([city2]);
+Map.addLayer(fc.style({color:'red', pointSize:6}), {}, 'City Feature');
+

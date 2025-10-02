@@ -1,0 +1,96 @@
+/ [1] 한반도 ROI
+var roi = ee.FeatureCollection("USDOS/LSIB_SIMPLE/2017")
+  .filter(ee.Filter.inList("country_na", ["Korea, South", "Korea, North"]))
+  .geometry();
+  
+Map.centerObject(roi, 6);
+
+// [2] Landsat-8 영상 수집 (2024년 벼 재배기 기준: 5월 ~ 9월)
+var landsat = ee.ImageCollection("LANDSAT/LC08/C02/T1_L2")
+  .filterBounds(roi)
+  .filterDate('2024-05-01', '2024-09-30')
+  .filter(ee.Filter.lt('CLOUD_COVER', 20))
+  .map(function(img) {
+    var sr = img.multiply(0.0000275).add(-0.2); // 반사율 보정
+    var ndvi = sr.normalizedDifference(['SR_B5', 'SR_B4']).rename('NDVI');
+    return ndvi.copyProperties(img, img.propertyNames());
+  });
+
+// [3] 시계열 NDVI 평균 (재배기 전체 평균 NDVI → 작황 지표)
+var ndviMean = landsat.mean().clip(roi);
+
+// [4] 작황 단계 구분 (예: 5단계로 등급화)
+var ndviClasses = ndviMean
+  .multiply(100)
+  .int()
+  .divide(20)
+  .int()
+  .rename('YieldClass');
+
+// [5] 시각화 팔레트 설정
+var yieldPalette = ['#d73027', '#fc8d59', '#fee08b', '#91cf60', '#1a9850'];
+Map.addLayer(ndviClasses, {
+  min: 0, max: 4,
+  palette: yieldPalette
+}, '작황 예측 등급 (NDVI 기반)');
+
+// [6] NDVI 평균 지도 시각화 (참고용)
+Map.addLayer(ndviMean, {
+  min: 0.2, max: 0.8,
+  palette: ['white', 'yellow', 'green']
+}, 'NDVI 평균 (2024)');
+// === [1] 범례 패널 생성 ===
+var legend = ui.Panel({
+  style: {
+    position: 'bottom-left',
+    padding: '8px 15px'
+  }
+});
+
+// 제목 추가
+var legendTitle = ui.Label({
+  value: '작황 예측 등급 (NDVI 기반)',
+  style: {
+    fontWeight: 'bold',
+    fontSize: '14px',
+    margin: '0 0 6px 0',
+    padding: '0'
+  }
+});
+legend.add(legendTitle);
+
+// 색상 및 레이블 정의
+var palette = ['#d73027', '#fc8d59', '#fee08b', '#91cf60', '#1a9850'];
+var names = [
+  '0 - 불량 (매우 낮음)',
+  '1 - 저조',
+  '2 - 보통',
+  '3 - 양호',
+  '4 - 우수 (높음)'
+];
+
+// 범례 항목 반복 생성
+for (var i = 0; i < palette.length; i++) {
+  var colorBox = ui.Label({
+    style: {
+      backgroundColor: palette[i],
+      padding: '8px',
+      margin: '0 0 4px 0'
+    }
+  });
+
+  var description = ui.Label({
+    value: names[i],
+    style: { margin: '0 0 4px 6px' }
+  });
+
+  var legendItem = ui.Panel({
+    widgets: [colorBox, description],
+    layout: ui.Panel.Layout.Flow('horizontal')
+  });
+
+  legend.add(legendItem);
+}
+
+// 범례를 지도에 추가
+Map.add(legend);

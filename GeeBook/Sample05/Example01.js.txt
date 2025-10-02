@@ -1,0 +1,119 @@
+// [1] 서울시 행정구역 불러오기 (South Korea Level 1에서 'Seoul' 필터)
+var seoul = ee.FeatureCollection("FAO/GAUL/2015/level1")
+               .filter(ee.Filter.eq('ADM1_NAME', 'Seoul'));
+// [2] Sentinel-2 이미지 수집 (여름철, 구름 제거)
+var s2 = ee.ImageCollection('COPERNICUS/S2_SR')
+  .filterDate('2022-06-01', '2022-09-30')
+  .filterBounds(seoul)
+  .filter(ee.Filter.lt('CLOUDY_PIXEL_PERCENTAGE', 10))
+  .median()
+  .clip(seoul);
+
+// [3] 필요한 밴드 선택 (RGB + NIR + SWIR)
+var bands = ['B2', 'B3', 'B4', 'B8', 'B11', 'B12'];
+
+// [4] 학습용 토지피복 샘플 수동 정의 (Point + Class Label)
+var water = ee.FeatureCollection([
+  ee.Feature(watergeometry, {'landcover': 0})
+]);
+
+var builtup = ee.FeatureCollection([
+  ee.Feature(buildgeometry, {'landcover': 1})
+]);
+
+var forest = ee.FeatureCollection([
+  ee.Feature(forestgeometry, {'landcover': 2})
+]);
+
+var road = ee.FeatureCollection([
+  ee.Feature(roadgeometry,{'landcover': 3})
+]);
+
+var grassland = ee.FeatureCollection([
+  ee.Feature(grassgeometry, {'landcover': 4})
+]);
+
+var bare = ee.FeatureCollection([
+  ee.Feature(Housegeometry,{'landcover':5})
+]);
+
+// [5] 전체 샘플 병합
+var samples = water.merge(builtup).merge(forest)
+                   .merge(road).merge(grassland).merge(bare);
+
+// [6] 이미지에서 샘플 값 추출
+var training = s2.select(bands).sampleRegions({
+  collection: samples,
+  properties: ['landcover'],
+  scale: 10
+});
+
+// [7] Random Forest 분류기 훈련
+var classifier = ee.Classifier.smileRandomForest(50).train({
+  features: training,
+  classProperty: 'landcover',
+  inputProperties: bands
+});
+
+// [8] 전체 서울시 영역 분류
+var classified = s2.select(bands).classify(classifier);
+
+// [9] 시각화 팔레트
+var palette = ['#0000FF', '#808080', '#008000', '#FF0000', '#ADFF2F', '#FFFF00'];
+var names = ['Water', 'Built-up', 'Forest', 'road', 'Grassland', 'Bare'];
+
+// [10] 지도 시각화
+Map.centerObject(seoul, 11);
+Map.addLayer(classified, {min: 0, max: 5, palette: palette}, '서울시 토지피복 분류');
+
+// [11] 범례 추가 (선택적)
+// 범례용 정보: 색상 + 클래스명
+
+var legendPalette = ['#0000FF', '#808080', '#008000', '#FF0000', '#ADFF2F', '#FFFF00'];
+var legendNames = ['Water', 'Built-up', 'Forest', 'road', 'Grassland', 'Bare'];
+// [1] 범례 패널 생성
+var legend = ui.Panel({
+  style: {
+    position: 'bottom-left',
+    padding: '8px 15px'
+  }
+});
+
+// [2] 범례 제목
+var legendTitle = ui.Label({
+  value: '토지피복 분류 범례',
+  style: {
+    fontWeight: 'bold',
+    fontSize: '14px',
+    margin: '0 0 6px 0',
+    padding: '0'
+  }
+});
+legend.add(legendTitle);
+
+
+// [3] 범례 항목 추가 함수
+for (var i = 0; i < legendPalette.length; i++) {
+  var colorBox = ui.Label({
+    style: {
+      backgroundColor: legendPalette[i],
+      padding: '8px',
+      margin: '0 0 4px 0'
+    }
+  });
+
+  var description = ui.Label({
+    value: legendNames[i],
+    style: {margin: '0 0 4px 6px'}
+  });
+
+  var legendItem = ui.Panel({
+    widgets: [colorBox, description],
+    layout: ui.Panel.Layout.Flow('horizontal')
+  });
+
+  legend.add(legendItem);
+}
+
+// [4] 범례 지도에 추가
+Map.add(legend);

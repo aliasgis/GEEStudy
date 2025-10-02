@@ -1,0 +1,106 @@
+/*********************************************************
+ * NDVI 분석 (2025-06-01 ~ 2025-08-01 포함)
+ * - Sentinel-2 L2A vs Landsat 8/9 L2
+ * - ROI: 서울시 경계(GAUL)
+ * - 산출: 각 센서 NDVI 중위수, 차이맵, 시계열 차트
+ **********************************************************/
+
+// 0) ROI: 서울시 경계 ------------------------------------
+var gaul2   = ee.FeatureCollection('FAO/GAUL/2015/level2');
+var seoulFC = gaul2.filter(ee.Filter.and(
+  ee.Filter.eq('ADM0_NAME', 'Republic of Korea'),
+  ee.Filter.eq('ADM1_NAME', 'Seoul')
+));
+var ROI = seoulFC.geometry().dissolve();
+
+Map.setOptions('HYBRID');
+Map.centerObject(ROI, 10);
+Map.addLayer(ROI, {color:'yellow'}, 'Seoul boundary');
+
+// 1) 기간/조건 ------------------------------------------
+var START = '2025-06-01';
+var END   = '2025-08-02';  // ← 8/1 포함을 위해 다음날
+var CLOUD_S2 = 40;         // Sentinel-2 메타 클라우드(%)
+var CLOUD_LS = 40;         // Landsat 메타 클라우드(%)
+
+// 2) 마스킹 함수 ----------------------------------------
+// Sentinel-2: SCL로 구름/그림자/눈 제거
+function maskS2(img){
+  var scl = img.select('SCL');
+  var good = scl.neq(3)   // cloud shadow
+    .and(scl.neq(8))      // cloud
+    .and(scl.neq(9))      // cirrus
+    .and(scl.neq(10));    // snow/ice
+  return img.updateMask(good);
+}
+// Landsat L2: QA_PIXEL 비트 마스크 (dilated cloud, cirrus, cloud, cloud shadow)
+function maskL8L9(img){
+  var qa = img.select('QA_PIXEL');
+  var good = qa.bitwiseAnd(1 << 1).eq(0)  // dilated cloud
+    .and(qa.bitwiseAnd(1 << 2).eq(0))     // cirrus
+    .and(qa.bitwiseAnd(1 << 3).eq(0))     // cloud
+    .and(qa.bitwiseAnd(1 << 4).eq(0));    // cloud shadow
+  return img.updateMask(good);
+}
+
+// 3) Sentinel-2 NDVI ------------------------------------
+var s2Col = ee.ImageCollection('COPERNICUS/S2_SR_HARMONIZED')
+  .filterBounds(ROI).filterDate(START, END)
+  .filter(ee.Filter.lte('CLOUDY_PIXEL_PERCENTAGE', CLOUD_S2))
+  .map(maskS2)
+  .map(function(img){
+    var ndvi = img.normalizedDifference(['B8','B4']).rename('NDVI');
+    return img.addBands(ndvi);
+  });
+
+var s2NDVI = s2Col.select('NDVI').median().clip(ROI);
+
+// 4) Landsat 8/9 NDVI -----------------------------------
+var l8 = ee.ImageCollection('LANDSAT/LC08/C02/T1_L2');
+var l9 = ee.ImageCollection('LANDSAT/LC09/C02/T1_L2');
+var lsCol = l8.merge(l9)
+  .filterBounds(ROI).filterDate(START, END)
+  .filter(ee.Filter.lte('CLOUD_COVER', CLOUD_LS))
+  .map(maskL8L9)
+  .map(function(img){
+    // L2는 SR 스케일이 곱해져 있어도 NDVI 비율식에서 상쇄됨
+    var ndvi = img.normalizedDifference(['SR_B5','SR_B4']).rename('NDVI');
+    return img.addBands(ndvi);
+  });
+
+var lsNDVI = lsCol.select('NDVI').median().clip(ROI);
+
+// 5) 차이맵(참고): Sentinel-2 − Landsat -----------------
+var diffNDVI = s2NDVI.subtract(lsNDVI).rename('NDVI_diff');
+
+// 6) 지도 표시 ------------------------------------------
+var palNDVI = ['#d73027','#fdae61','#ffffbf','#a6d96a','#1a9850']; // 저→고
+Map.addLayer(s2NDVI, {min:0, max:0.9, palette: palNDVI}, 'S2 NDVI (median)');
+Map.addLayer(lsNDVI, {min:0, max:0.9, palette: palNDVI}, 'L8/9 NDVI (median)');
+Map.addLayer(diffNDVI, {min:-0.3, max:0.3, palette:['#313695','#ffffbf','#a50026']},
+             'NDVI difference (S2 − L8/9)');
+
+// 7) 시계열 차트(ROI 평균) -------------------------------
+// Sentinel-2
+var chartS2 = ui.Chart.image.series({
+  imageCollection: s2Col.select('NDVI'),
+  region: ROI,
+  reducer: ee.Reducer.mean(),
+  scale: 20
+}).setOptions({
+  title: 'Sentinel-2 NDVI (mean, ROI)',
+  vAxis: {title: 'NDVI'}, hAxis: {title: 'Date'}
+});
+print(chartS2);
+
+// Landsat 8/9
+var chartLS = ui.Chart.image.series({
+  imageCollection: lsCol.select('NDVI'),
+  region: ROI,
+  reducer: ee.Reducer.mean(),
+  scale: 30
+}).setOptions({
+  title: 'Landsat 8/9 NDVI (mean, ROI)',
+  vAxis: {title: 'NDVI'}, hAxis: {title: 'Date'}
+});
+print(chartLS);

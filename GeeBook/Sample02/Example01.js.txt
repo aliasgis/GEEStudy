@@ -1,0 +1,42 @@
+/************************************************************
+ * 0. ROI(Geometry) & 숫자/문자 등 기본형 래퍼
+ ************************************************************/
+var n1 = ee.Number(42);            // 정수
+var n2 = ee.Number(3.14);          // 실수
+print(n1);
+
+var roi = ee.Geometry.Rectangle([126.8, 37.45, 127.2, 37.75]); // Geometry
+print('roi type:', roi);            // 콘솔에서 객체 유형 확인
+print('is Geometry?', roi instanceof ee.Geometry); // true 여야 정상
+var area = roi.area();                    // ee.Number (서버‑사이드)
+print('ROI 면적(m²):', area);
+
+var title = ee.String('GEE 기본 예제');   // ee.String
+print(title);
+
+/************************************************************
+ * 1. 날짜
+ ************************************************************/
+ /***************** 1. 생성하기 *****************/
+// 문자열(ISO8601)
+var d1 = ee.Date('2025-06-15T10:30:00');      // UTC 기준
+// 타임스탬프(ms)
+var d2 = ee.Date(ee.Number(1700000000000));   // 1970-01-01 이후 ms
+// 연/월/일 분리형
+var d3 = ee.Date.fromYMD(2025, 6, 1);         // 2025-06-01 00:00:00
+
+print(d1, d2, d3);
+
+/***************** 2. 포맷팅/추출 *****************/
+print('형식 지정', d1.format('YYYY-MM-dd HH:mm:ss'));
+print('연도만',    d1.get('year'));          // ee.Number
+print('월(0~11)',  d1.get('month'));         // 0 = 1월, 주의!
+print('일(1~31)',  d1.get('day'));           // 날짜
+/***************** 3. 날짜 연산 *****************/
+var nextWeek  = d1.advance(1, 'week');       // 1주일 뒤
+var prev3Days = d1.advance(-3, 'day');       // 3일 전
+print('1주일 뒤', nextWeek, '3일 전', prev3Days);
+
+// 시간 차이 (단위 지정)
+var diffDays = nextWeek.difference(d1, 'day');   // ee.Number(7)
+print('차이 일수', diffDays);

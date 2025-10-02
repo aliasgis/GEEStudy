@@ -1,0 +1,73 @@
+/*********************************************************
+ * Sentinel-2 전용 NDVI/EVI (정방향 차트, 식생만 평균)
+ *********************************************************/
+
+// ROI: 현재 지도 중심 5km 버퍼(원하는 Geometry로 교체 가능)
+var ROI = Map.getCenter().buffer(5000);
+Map.setOptions('HYBRID');
+Map.centerObject(ROI, 12);
+Map.addLayer(ROI, {color:'yellow'}, 'ROI');
+
+var START = '2025-06-01';
+var END   = '2025-08-02'; // 8/1 포함 위해 다음날
+
+// 1) 구름/그림자/물/암부/미분류 제거 (SCL 기반, 강한 마스킹)
+function s2Mask(img){
+  var scl = img.select('SCL');
+  var bad = scl.eq(3)  // cloud shadow
+    .or(scl.eq(8))     // cloud
+    .or(scl.eq(9))     // cirrus
+    .or(scl.eq(10))    // snow/ice
+    .or(scl.eq(6))     // water
+    .or(scl.eq(2))     // dark
+    .or(scl.eq(7));    // unclassified
+  return img.updateMask(bad.not());
+}
+
+// 2) 반사율 변환(0–1) + 밴드 표준화
+function toRefl(img){
+  return img.select(['B2','B4','B8']) // Blue, Red, NIR
+            .divide(10000)
+            .rename(['blue','red','nir'])
+            .copyProperties(img, ['system:time_start']);
+}
+
+// 3) 지수 함수
+function NDVI(refl){ return refl.normalizedDifference(['nir','red']).rename('NDVI'); }
+function EVI(refl){
+  var nir=refl.select('nir'), red=refl.select('red'), blue=refl.select('blue');
+  var G=2.5, C1=6.0, C2=7.5, L=1.0;
+  return nir.subtract(red).multiply(G)
+    .divide(nir.add(red.multiply(C1)).subtract(blue.multiply(C2)).add(L))
+    .rename('EVI');
+}
+
+// 4) 컬렉션 구성: 반사율 → NDVI/EVI → 식생 마스크(NDVI>0.2) 적용
+var s2col = ee.ImageCollection('COPERNICUS/S2_SR_HARMONIZED')
+  .filterBounds(ROI).filterDate(START, END)
+  .filter(ee.Filter.lte('CLOUDY_PIXEL_PERCENTAGE', 60))
+  .map(s2Mask)
+  .map(toRefl)
+  .map(function(refl){
+    var nd = NDVI(refl);
+    var ev = EVI(refl);
+    var veg = nd.gt(0.2);                   // 식생만 남김
+    return refl.addBands([nd, ev]).updateMask(veg);
+  });
+
+// 5) 정방향(과거→현재) 차트
+function seriesChart(ic, band, title){
+  var chart = ui.Chart.image.series({
+    imageCollection: ic.sort('system:time_start').select(band),
+    region: ROI, reducer: ee.Reducer.mean(), scale: 10, xProperty: 'system:time_start'
+  }).setOptions({title:title, vAxis:{title:band}, hAxis:{title:'Date'}});
+  print(chart);
+}
+seriesChart(s2col, 'NDVI', 'S2 NDVI mean (vegetation-only)');
+seriesChart(s2col, 'EVI',  'S2 EVI  mean (vegetation-only)');
+
+// 6) 지도 미리보기(중위수)
+var s2NDVI = s2col.select('NDVI').median();
+var s2EVI  = s2col.select('EVI').median();
+Map.addLayer(s2NDVI, {min:0, max:0.9, palette:['#d73027','#fdae61','#ffffbf','#a6d96a','#1a9850']}, 'S2 NDVI (median)');
+Map.addLayer(s2EVI,  {min:0, max:0.8, palette:['#a50026','#fdae61','#ffffbf','#abdda4','#1a9641']}, 'S2 EVI (median)');

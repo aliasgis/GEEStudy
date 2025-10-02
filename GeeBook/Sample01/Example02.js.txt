@@ -1,0 +1,2 @@
+var img = ee.Image('projects/ee-aliasgis/assets/BookExample/DEM');// 그림 36의 이미지 아이디 를 적어넣음
+Map.addLayer(img);

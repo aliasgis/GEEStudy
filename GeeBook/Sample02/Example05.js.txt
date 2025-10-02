@@ -1,0 +1,42 @@
+// 1) ROI와 Sentinel-2 한 장 선택
+var roi = ee.Geometry.Point([126.98, 37.57]).buffer(3000);
+var s2  = ee.ImageCollection('COPERNICUS/S2_SR_HARMONIZED')
+  .filterBounds(roi).filterDate('2025-06-01','2025-06-30')
+  .sort('CLOUDY_PIXEL_PERCENTAGE').first();
+
+
+
+// 2) 시각화
+//Map.setOptions('HYBRID');     // 하이브리드(위성 + 라벨)
+//Map.setOptions('SATELLITE');  // 위성
+Map.setOptions('TERRAIN');    // 지형
+//Map.setOptions('ROADMAP');    // 일반 지도
+Map.centerObject(roi, 11);
+Map.addLayer(s2.select(['B4','B3','B2']), {min:0, max:3000}, 'RGB');
+
+// 3) 인터랙션: 클릭 지점 pixel 값 추출
+Map.onClick(function(c){
+  var pt  = ee.Geometry.Point([c.lon, c.lat]);
+  var pixel = s2.select(['B4','B3','B2']);   // R= B4, G= B3, B= B2
+
+  // 해당 위치의 픽셀값(첫 값) 가져오기
+  var dn = pixel.reduceRegion({
+    reducer: ee.Reducer.first(),
+    geometry: pt,
+    scale: 10,          // Sentinel-2 10m 밴드
+    maxPixels: 1e13
+  }); // {B4:..., B3:..., B2:...}
+
+  // JS 값으로 받아 출력
+  dn.evaluate(function(d){
+    if (!d || d.B4 == null || d.B3 == null || d.B2 == null) {
+      print('⚠️ 유효한 픽셀이 없습니다(마스크/경계/해상도 확인).');
+      return;
+    }
+    // DN과 반사율(= DN/10000) 둘 다 표시
+    print('(DN):', {R: d.B4, G: d.B3, B: d.B2});
+    print('(Reflectance 0–1):', {
+      R: d.B4/10000, G: d.B3/10000, B: d.B2/10000
+    });
+  });
+});

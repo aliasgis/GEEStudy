@@ -1,0 +1,35 @@
+// ===============================
+// [디버그] 대한민국 전체 ADM1(시/도) 이름 목록 출력
+// ===============================
+var krAdm1 = ee.FeatureCollection('FAO/GAUL/2015/level1')
+  .filter(ee.Filter.eq('ADM0_NAME', 'Republic of Korea'));
+
+// 리스트로 (중복 제거 + 정렬)
+
+var adm1Names = ee.List(krAdm1.aggregate_array('ADM1_NAME')).distinct().sort();
+print('ADM1_NAME 목록(대한민국, 개수=' , adm1Names.size(), '):', adm1Names);
+
+// 표 형태로도 보기 원하면:
+var adm1Table = ee.FeatureCollection(adm1Names.map(function(n){ 
+  return ee.Feature(null, {'ADM1_NAME': n}); 
+}));
+print('ADM1 표(상위 100개):', adm1Table.limit(100));
+
+// 첫 피처 속성 키 확인(필드명 확인용)
+print('ADM1 첫 피처의 속성 키:', krAdm1.first().propertyNames());
+
+// ===============================
+// [옵션/참고] 서울의 ADM2(시군구) 이름 목록 확인
+//  - GAUL level2가 지역에 따라 비어 있을 수 있음(서울=0건일 때 있음)
+// ===============================
+var krAdm2 = ee.FeatureCollection('FAO/GAUL/2015/level2')
+  .filter(ee.Filter.eq('ADM0_NAME', 'Republic of Korea'));
+
+var seoulAdm2 = krAdm2.filter(ee.Filter.eq('ADM1_NAME', 'Seoul'));
+print('GAUL L2: 서울 시군구(피처 수):', seoulAdm2.size());
+
+var adm2NamesSeoul = ee.List(seoulAdm2.aggregate_array('ADM2_NAME')).distinct().sort();
+print('GAUL L2: 서울 ADM2_NAME 목록:', adm2NamesSeoul);
+
+// 첫 피처 속성 키(필드명) 확인
+print('ADM2 첫 피처의 속성 키(있을 경우):', seoulAdm2.first());

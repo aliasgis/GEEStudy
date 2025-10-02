@@ -1,0 +1,16 @@
+ar n = ee.Number(12.987);
+
+// 정수·실수계열
+print('int:',   n.int());    // 12
+print('float:', n.float());  // 12.987
+print('double:',n.double()); // 배정도 (동일하게 보이지만 내부 표현 차이)
+print('byte:',  n.byte());   // 0~255 사이 값으로 잘림
+
+// 부호·비트 폭 지정
+print('int16:', n.toInt16());  // -32768 ~ 32767
+print('uint16:',n.toUint16()); // 0 ~ 65535
+var num = ee.Number(3.14159);
+var str = num.format('%.2f');     // '3.14'  (ee.String)
+
+print('문자열:', str);
+print('다시 숫자:', ee.Number.parse(str)); // 3.14 → ee.Number
